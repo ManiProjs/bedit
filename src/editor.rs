@@ -1,3 +1,5 @@
+use std::{fs, path::Path};
+
 use ropey::Rope;
 
 #[derive(Debug)]
@@ -23,27 +25,30 @@ impl Editor {
         self.cursor_x += 1;
     }
 
+    pub fn insert_newline(&mut self) {
+        let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x;
+
+        self.buffer.insert_char(index, '\n');
+
+        self.cursor_y += 1;
+        self.cursor_x = 0;
+    }
+
     pub fn backspace(&mut self) {
         if self.cursor_x > 0 {
-            // Remove character before cursor
             let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 1;
 
             self.buffer.remove(index..index + 1);
+
             self.cursor_x -= 1;
         } else if self.cursor_y > 0 {
-            // Join current line with previous line
-            let current_line_start = self.buffer.line_to_char(self.cursor_y);
+            let line_start = self.buffer.line_to_char(self.cursor_y);
 
-            self.buffer
-                .remove(current_line_start - 1..current_line_start);
+            self.buffer.remove(line_start - 1..line_start);
 
             self.cursor_y -= 1;
 
-            self.cursor_x = self
-                .buffer
-                .line(self.cursor_y)
-                .len_chars()
-                .saturating_sub(1);
+            self.cursor_x = self.buffer.line(self.cursor_y).len_chars();
         }
     }
 
@@ -74,23 +79,24 @@ impl Editor {
     }
 
     fn fix_cursor_x(&mut self) {
-        let line_len = self
-            .buffer
-            .line(self.cursor_y)
-            .len_chars()
-            .saturating_sub(1);
+        let line_len = self.buffer.line(self.cursor_y).len_chars();
 
         if self.cursor_x > line_len {
             self.cursor_x = line_len;
         }
     }
 
-    pub fn insert_newline(&mut self) {
-        let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x;
+    pub fn open(path: &Path) -> std::io::Result<Self> {
+        let content = fs::read_to_string(path)?;
 
-        self.buffer.insert_char(index, '\n');
+        Ok(Self {
+            buffer: Rope::from_str(&content),
+            cursor_x: 0,
+            cursor_y: 0,
+        })
+    }
 
-        self.cursor_y += 1;
-        self.cursor_x = 0;
+    pub fn save(&self, path: &Path) -> std::io::Result<()> {
+        fs::write(path, self.buffer.to_string())
     }
 }

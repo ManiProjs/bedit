@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 
 use ratatui::DefaultTerminal;
@@ -10,15 +12,21 @@ pub struct App {
     pub editor: Editor,
     pub mode: Mode,
     pub command: String,
+    pub file_path: Option<PathBuf>,
 }
 
 impl App {
-    pub fn new() -> Self {
+    pub fn new(file_path: Option<PathBuf>) -> Self {
         Self {
             running: false,
-            editor: Editor::new(),
+            editor: match &file_path {
+                Some(path) => Editor::open(path).unwrap_or_else(|_| Editor::new()),
+
+                None => Editor::new(),
+            },
             mode: Mode::Normal,
             command: String::new(),
+            file_path,
         }
     }
 
@@ -62,7 +70,6 @@ impl App {
                 self.mode = Mode::Insert;
             }
 
-            // Vim movement
             KeyCode::Char('h') | KeyCode::Left => {
                 self.editor.move_left();
             }
@@ -106,7 +113,6 @@ impl App {
                 self.editor.backspace();
             }
 
-            // Arrow keys in insert mode
             KeyCode::Left => {
                 self.editor.move_left();
             }
@@ -152,11 +158,23 @@ impl App {
 
     fn execute_command(&mut self) {
         match self.command.as_str() {
+            "w" => {
+                if let Some(path) = &self.file_path {
+                    if let Err(err) = self.editor.save(path) {
+                        eprintln!("Save failed: {err}");
+                    }
+                }
+            }
+
             "q" => {
                 self.quit();
             }
 
             "wq" => {
+                if let Some(path) = &self.file_path {
+                    let _ = self.editor.save(path);
+                }
+
                 self.quit();
             }
 
