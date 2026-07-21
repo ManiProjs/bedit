@@ -139,7 +139,12 @@ impl App {
 
                 self.command.clear();
             }
-
+            KeyCode::Char('u') => {
+                self.editor.undo();
+            }
+            KeyCode::Char('y') => {
+                self.editor.redo();
+            }
             _ => {}
         }
     }

@@ -1,5 +1,6 @@
 mod app;
 mod editor;
+mod history;
 mod mode;
 mod notification;
 mod ui;

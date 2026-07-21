@@ -2,6 +2,8 @@ use std::{fs, path::Path};
 
 use ropey::Rope;
 
+use crate::history::Edit;
+
 #[derive(Debug)]
 pub struct Editor {
     pub buffer: Rope,
@@ -11,6 +13,9 @@ pub struct Editor {
 
     pub scroll_x: usize,
     pub scroll_y: usize,
+
+    pub undo_stack: Vec<Edit>,
+    pub redo_stack: Vec<Edit>,
 
     pub modified: bool,
 }
@@ -26,17 +31,104 @@ impl Editor {
             scroll_x: 0,
             scroll_y: 0,
 
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+
             modified: false,
         }
     }
 
     pub fn insert_char(&mut self, c: char) {
-        let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x;
+        self.buffer.insert_char(self.cursor_position(), c);
 
-        self.buffer.insert_char(index, c);
+        self.undo_stack.push(Edit::Insert {
+            x: self.cursor_x,
+            y: self.cursor_y,
+            text: c.to_string(),
+        });
+
+        self.redo_stack.clear();
 
         self.cursor_x += 1;
         self.modified = true;
+    }
+
+    fn cursor_position(&self) -> usize {
+        let mut index = 0;
+
+        for line in 0..self.cursor_y {
+            index += self.buffer.line(line).len_chars();
+        }
+
+        index + self.cursor_x
+    }
+
+    pub fn undo(&mut self) {
+        let Some(edit) = self.undo_stack.pop() else {
+            return;
+        };
+
+        match &edit {
+            Edit::Insert { x, y, text } => {
+                let index = self.position_to_char_index(*x, *y);
+
+                self.buffer.remove(index..index + text.chars().count());
+
+                self.cursor_x = *x;
+                self.cursor_y = *y;
+            }
+
+            Edit::Delete { x, y, text } => {
+                let index = self.position_to_char_index(*x, *y);
+
+                self.buffer.insert(index, text);
+
+                self.cursor_x = *x;
+                self.cursor_y = *y;
+            }
+        }
+
+        self.redo_stack.push(edit);
+        self.modified = true;
+    }
+
+    pub fn redo(&mut self) {
+        let Some(edit) = self.redo_stack.pop() else {
+            return;
+        };
+
+        match &edit {
+            Edit::Insert { x, y, text } => {
+                let index = self.position_to_char_index(*x, *y);
+
+                self.buffer.insert(index, text);
+
+                self.cursor_x = *x + text.chars().count();
+                self.cursor_y = *y;
+            }
+
+            Edit::Delete { x, y, text } => {
+                let index = self.position_to_char_index(*x, *y);
+
+                self.buffer.remove(index..index + text.chars().count());
+
+                self.cursor_x = *x;
+                self.cursor_y = *y;
+            }
+        }
+
+        self.undo_stack.push(edit);
+        self.modified = true;
+    }
+
+    fn position_to_char_index(&self, x: usize, y: usize) -> usize {
+        let mut index = 0;
+
+        for line in 0..y {
+            index += self.buffer.line(line).len_chars();
+        }
+
+        index + x
     }
 
     pub fn insert_newline(&mut self) {
@@ -134,6 +226,9 @@ impl Editor {
 
             scroll_x: 0,
             scroll_y: 0,
+
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
 
             modified: false,
         })
