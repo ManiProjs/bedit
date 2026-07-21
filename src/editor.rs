@@ -5,8 +5,13 @@ use ropey::Rope;
 #[derive(Debug)]
 pub struct Editor {
     pub buffer: Rope,
+
     pub cursor_x: usize,
     pub cursor_y: usize,
+
+    pub scroll_x: usize,
+    pub scroll_y: usize,
+
     pub modified: bool,
 }
 
@@ -14,8 +19,13 @@ impl Editor {
     pub fn new() -> Self {
         Self {
             buffer: Rope::new(),
+
             cursor_x: 0,
             cursor_y: 0,
+
+            scroll_x: 0,
+            scroll_y: 0,
+
             modified: false,
         }
     }
@@ -95,13 +105,36 @@ impl Editor {
         }
     }
 
+    pub fn ensure_cursor_visible(&mut self, height: usize, width: usize) {
+        if self.cursor_y < self.scroll_y {
+            self.scroll_y = self.cursor_y;
+        }
+
+        if self.cursor_y >= self.scroll_y + height {
+            self.scroll_y = self.cursor_y - height + 1;
+        }
+
+        if self.cursor_x < self.scroll_x {
+            self.scroll_x = self.cursor_x;
+        }
+
+        if self.cursor_x >= self.scroll_x + width {
+            self.scroll_x = self.cursor_x - width + 1;
+        }
+    }
+
     pub fn open(path: &Path) -> std::io::Result<Self> {
         let content = fs::read_to_string(path)?;
 
         Ok(Self {
             buffer: Rope::from_str(&content),
+
             cursor_x: 0,
             cursor_y: 0,
+
+            scroll_x: 0,
+            scroll_y: 0,
+
             modified: false,
         })
     }

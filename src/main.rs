@@ -1,6 +1,7 @@
 mod app;
 mod editor;
 mod mode;
+mod notification;
 mod ui;
 
 use std::path::PathBuf;
