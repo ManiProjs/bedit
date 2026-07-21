@@ -54,13 +54,20 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         Mode::Command => ("COMMAND", Color::Yellow),
     };
 
+    let modified = if app.editor.modified { " [+]" } else { "" };
+
     let status = Line::from(vec![
         Span::styled(mode, Style::default().fg(color)),
         Span::raw(format!(
-            " | Ln {}, Col {} | Chars: {}",
+            "{} | {}{} | Ln {}, Col {}",
             app.editor.cursor_y + 1,
             app.editor.cursor_x + 1,
             app.editor.buffer.len_chars(),
+            app.file_path
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "[No Name]".into()),
+            modified,
         )),
     ]);
 

@@ -7,6 +7,7 @@ pub struct Editor {
     pub buffer: Rope,
     pub cursor_x: usize,
     pub cursor_y: usize,
+    pub modified: bool,
 }
 
 impl Editor {
@@ -15,6 +16,7 @@ impl Editor {
             buffer: Rope::new(),
             cursor_x: 0,
             cursor_y: 0,
+            modified: false,
         }
     }
 
@@ -22,7 +24,9 @@ impl Editor {
         let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x;
 
         self.buffer.insert_char(index, c);
+
         self.cursor_x += 1;
+        self.modified = true;
     }
 
     pub fn insert_newline(&mut self) {
@@ -32,9 +36,11 @@ impl Editor {
 
         self.cursor_y += 1;
         self.cursor_x = 0;
+        self.modified = true;
     }
 
     pub fn backspace(&mut self) {
+        let old_len = self.buffer.len_chars();
         if self.cursor_x > 0 {
             let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 1;
 
@@ -49,6 +55,9 @@ impl Editor {
             self.cursor_y -= 1;
 
             self.cursor_x = self.buffer.line(self.cursor_y).len_chars();
+        }
+        if self.buffer.len_chars() != old_len {
+            self.modified = true;
         }
     }
 
@@ -93,10 +102,15 @@ impl Editor {
             buffer: Rope::from_str(&content),
             cursor_x: 0,
             cursor_y: 0,
+            modified: false,
         })
     }
 
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        fs::write(path, self.buffer.to_string())
+    pub fn save(&mut self, path: &Path) -> std::io::Result<()> {
+        fs::write(path, self.buffer.to_string())?;
+
+        self.modified = false;
+
+        Ok(())
     }
 }
