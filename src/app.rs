@@ -29,6 +29,10 @@ pub struct App {
     pub viewport_height: usize,
 
     pub viewport_width: usize,
+
+    pub search: String,
+    pub search_matches: Vec<(usize, usize)>,
+    pub current_match: usize,
 }
 
 impl App {
@@ -53,6 +57,10 @@ impl App {
             viewport_height: 0,
 
             viewport_width: 0,
+
+            search: String::new(),
+            search_matches: Vec::new(),
+            current_match: 0,
         }
     }
 
@@ -88,6 +96,62 @@ impl App {
         Ok(())
     }
 
+    fn search_mode(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => {
+                self.mode = Mode::Normal;
+                self.search.clear();
+            }
+
+            KeyCode::Char(c) => {
+                self.search.push(c);
+            }
+
+            KeyCode::Backspace => {
+                self.search.pop();
+            }
+
+            KeyCode::Enter => {
+                self.find_matches();
+
+                if !self.search_matches.is_empty() {
+                    self.current_match = 0;
+                    self.goto_match();
+                }
+
+                self.mode = Mode::Normal;
+            }
+
+            _ => {}
+        }
+    }
+
+    fn find_matches(&mut self) {
+        self.search_matches.clear();
+
+        for (line_number, line) in self.editor.buffer.lines().enumerate() {
+            let text = line.to_string();
+
+            let mut start = 0;
+
+            while let Some(pos) = text[start..].find(&self.search) {
+                self.search_matches.push((line_number, start + pos));
+
+                start += pos + self.search.len();
+            }
+        }
+    }
+
+    fn goto_match(&mut self) {
+        if let Some((line, column)) = self.search_matches.get(self.current_match) {
+            self.editor.cursor_y = *line;
+            self.editor.cursor_x = *column;
+
+            self.editor
+                .ensure_cursor_visible(self.viewport_height, self.viewport_width);
+        }
+    }
+
     fn on_key(&mut self, key: KeyEvent) {
         match self.mode {
             Mode::Normal => {
@@ -101,6 +165,7 @@ impl App {
             Mode::Command => {
                 self.command_mode(key);
             }
+            Mode::Search => self.search_mode(key),
         }
     }
 
@@ -144,6 +209,17 @@ impl App {
             }
             KeyCode::Char('y') => {
                 self.editor.redo();
+            }
+            KeyCode::Char('/') => {
+                self.mode = Mode::Search;
+                self.search.clear();
+            }
+            KeyCode::Char('n') => {
+                if !self.search_matches.is_empty() {
+                    self.current_match = (self.current_match + 1) % self.search_matches.len();
+
+                    self.goto_match();
+                }
             }
             _ => {}
         }
