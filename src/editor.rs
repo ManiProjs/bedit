@@ -47,6 +47,39 @@ impl Editor {
         }
     }
 
+    pub fn set_language(&mut self, language: &str) {
+        self.syntax = match language {
+            "rust" => Some(SyntaxEngine::new(Language::Rust)),
+
+            "python" => Some(SyntaxEngine::new(Language::Python)),
+
+            "javascript" | "js" => Some(SyntaxEngine::new(Language::JavaScript)),
+
+            "typescript" | "ts" => Some(SyntaxEngine::new(Language::TypeScript)),
+
+            "c" => Some(SyntaxEngine::new(Language::C)),
+
+            "cpp" | "c++" => Some(SyntaxEngine::new(Language::Cpp)),
+
+            "go" => Some(SyntaxEngine::new(Language::Go)),
+
+            _ => None,
+        };
+
+        self.update_highlights();
+    }
+
+    pub fn with_path(path: Option<&Path>) -> Self {
+        Self {
+            syntax: Self::syntax_from_path(path),
+            ..Self::new()
+        }
+    }
+
+    fn syntax_from_path(path: Option<&Path>) -> Option<SyntaxEngine> {
+        path.and_then(Language::from_path).map(SyntaxEngine::new)
+    }
+
     pub fn update_highlights(&mut self) {
         let Some(engine) = &mut self.syntax else {
             self.highlights.clear();

@@ -38,8 +38,8 @@ pub struct App {
 
 impl App {
     pub fn new(file_path: Option<PathBuf>) -> Self {
-        let mut editor = match &file_path {
-            Some(path) => Editor::open(path).unwrap_or_else(|_| Editor::new()),
+        let editor = match &file_path {
+            Some(path) => Editor::open(path).unwrap_or_else(|_| Editor::with_path(Some(path))),
 
             None => Editor::new(),
         };
@@ -343,6 +343,48 @@ impl App {
                 }
 
                 self.quit();
+            }
+
+            "set syntax=rust" => {
+                self.editor.set_language("rust");
+
+                self.notify("Syntax: Rust", Level::Info);
+            }
+
+            "set syntax=python" => {
+                self.editor.set_language("python");
+
+                self.notify("Syntax: Python", Level::Info);
+            }
+
+            "set syntax=js" => {
+                self.editor.set_language("js");
+
+                self.notify("Syntax: JavaScript", Level::Info);
+            }
+
+            "set syntax=ts" => {
+                self.editor.set_language("ts");
+
+                self.notify("Syntax: TypeScript", Level::Info);
+            }
+
+            "set syntax=c" => {
+                self.editor.set_language("c");
+
+                self.notify("Syntax: C", Level::Info);
+            }
+
+            "set syntax=cpp" => {
+                self.editor.set_language("cpp");
+
+                self.notify("Syntax: C++", Level::Info);
+            }
+
+            "set syntax=go" => {
+                self.editor.set_language("go");
+
+                self.notify("Syntax: Go", Level::Info);
             }
 
             _ => {
