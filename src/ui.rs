@@ -49,68 +49,44 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     for i in start..end {
         let text = app.editor.buffer.line(i).to_string();
 
+        let chars: Vec<char> = text.chars().collect();
+
         let mut spans = Vec::new();
 
         let mut cursor = 0;
 
-        for (line, column, length, highlight) in &app.editor.highlights {
-            if *line != i {
-                continue;
-            }
-
-            if *column > cursor {
-                spans.push(Span::raw(text[cursor..*column].to_string()));
-            }
-
-            let end = column + length;
-
-            spans.push(Span::styled(
-                text[*column..end].to_string(),
-                Style::default().fg(highlight.color()),
-            ));
-
-            cursor = end;
-        }
-
-        if cursor < text.len() {
-            spans.push(Span::raw(text[cursor..].to_string()));
-        }
-
-        // Search highlighting
-        let matches: Vec<_> = app
-            .search_matches
+        let mut highlights = app
+            .editor
+            .highlights
             .iter()
-            .filter(|(line, _)| *line == i)
-            .collect();
+            .filter(|(line, _, _, _)| *line == i)
+            .collect::<Vec<_>>();
 
-        if !matches.is_empty() && !app.search.is_empty() {
-            let mut search_spans = Vec::new();
+        highlights.sort_by_key(|(_, column, _, _)| *column);
 
-            let mut pos = 0;
+        for (_, column, length, highlight) in highlights {
+            let start = *column;
+            let end = start + *length;
 
-            for (_, col) in matches {
-                let col = *col;
+            if start > cursor {
+                spans.push(Span::raw(chars[cursor..start].iter().collect::<String>()));
+            }
 
-                if col > pos {
-                    search_spans.push(Span::raw(text[pos..col].to_string()));
-                }
-
-                search_spans.push(Span::styled(
-                    text[col..col + app.search.len()].to_string(),
-                    Style::default().fg(Color::Black).bg(Color::Yellow),
+            if end <= chars.len() {
+                spans.push(Span::styled(
+                    chars[start..end].iter().collect::<String>(),
+                    Style::default().fg(highlight.color()),
                 ));
 
-                pos = col + app.search.len();
+                cursor = end;
             }
-
-            if pos < text.len() {
-                search_spans.push(Span::raw(text[pos..].to_string()));
-            }
-
-            lines.push(Line::from(search_spans));
-        } else {
-            lines.push(Line::from(spans));
         }
+
+        if cursor < chars.len() {
+            spans.push(Span::raw(chars[cursor..].iter().collect::<String>()));
+        }
+
+        lines.push(Line::from(spans));
     }
 
     let line_numbers = (start..end)

@@ -59,18 +59,21 @@ impl Editor {
 
         self.highlights.clear();
 
-        for (start, end, capture, _) in raw {
-            let line = self.buffer.byte_to_line(start);
+        for (start_byte, end_byte, capture, _) in raw {
+            let start_line = self.buffer.byte_to_line(start_byte);
 
-            let line_start = self.buffer.line_to_byte(line);
+            let start_line_byte = self.buffer.line_to_byte(start_line);
 
-            let column = start - line_start;
+            let char_column =
+                self.buffer.byte_to_char(start_byte) - self.buffer.byte_to_char(start_line_byte);
 
-            let length = end - start;
+            let char_length =
+                self.buffer.byte_to_char(end_byte) - self.buffer.byte_to_char(start_byte);
 
             let highlight = Highlight::from_capture(&capture);
 
-            self.highlights.push((line, column, length, highlight));
+            self.highlights
+                .push((start_line, char_column, char_length, highlight));
         }
     }
 
@@ -180,11 +183,34 @@ impl Editor {
     pub fn insert_newline(&mut self) {
         let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x;
 
+        // Insert newline
         self.buffer.insert_char(index, '\n');
 
         self.cursor_y += 1;
 
-        self.cursor_x = 0;
+        // Get previous line indentation
+        let previous_line = self.buffer.line(self.cursor_y - 1).to_string();
+
+        let indent: String = previous_line
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+
+        let mut new_indent = indent;
+
+        // Auto add indentation after {
+        if previous_line.trim_end().ends_with('{') {
+            new_indent.push_str("    ");
+        }
+
+        // Insert indentation
+        if !new_indent.is_empty() {
+            let pos = self.buffer.line_to_char(self.cursor_y);
+
+            self.buffer.insert(pos, &new_indent);
+        }
+
+        self.cursor_x = new_indent.chars().count();
 
         self.modified = true;
 
