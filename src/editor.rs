@@ -3,8 +3,9 @@ use std::{fs, path::Path};
 use ropey::Rope;
 
 use crate::history::Edit;
+use crate::syntax::highlight::Highlight;
+use crate::syntax::{engine::SyntaxEngine, language::Language};
 
-#[derive(Debug)]
 pub struct Editor {
     pub buffer: Rope,
 
@@ -18,6 +19,10 @@ pub struct Editor {
     pub redo_stack: Vec<Edit>,
 
     pub modified: bool,
+
+    pub syntax: Option<SyntaxEngine>,
+
+    pub highlights: Vec<(usize, usize, usize, Highlight)>,
 }
 
 impl Editor {
@@ -35,6 +40,37 @@ impl Editor {
             redo_stack: Vec::new(),
 
             modified: false,
+
+            syntax: None,
+
+            highlights: Vec::new(),
+        }
+    }
+
+    pub fn update_highlights(&mut self) {
+        let Some(engine) = &mut self.syntax else {
+            self.highlights.clear();
+            return;
+        };
+
+        let source = self.buffer.to_string();
+
+        let raw = engine.highlights(&source);
+
+        self.highlights.clear();
+
+        for (start, end, capture, _) in raw {
+            let line = self.buffer.byte_to_line(start);
+
+            let line_start = self.buffer.line_to_byte(line);
+
+            let column = start - line_start;
+
+            let length = end - start;
+
+            let highlight = Highlight::from_capture(&capture);
+
+            self.highlights.push((line, column, length, highlight));
         }
     }
 
@@ -50,7 +86,10 @@ impl Editor {
         self.redo_stack.clear();
 
         self.cursor_x += 1;
+
         self.modified = true;
+
+        self.update_highlights();
     }
 
     fn cursor_position(&self) -> usize {
@@ -89,7 +128,10 @@ impl Editor {
         }
 
         self.redo_stack.push(edit);
+
         self.modified = true;
+
+        self.update_highlights();
     }
 
     pub fn redo(&mut self) {
@@ -104,6 +146,7 @@ impl Editor {
                 self.buffer.insert(index, text);
 
                 self.cursor_x = *x + text.chars().count();
+
                 self.cursor_y = *y;
             }
 
@@ -118,7 +161,10 @@ impl Editor {
         }
 
         self.undo_stack.push(edit);
+
         self.modified = true;
+
+        self.update_highlights();
     }
 
     fn position_to_char_index(&self, x: usize, y: usize) -> usize {
@@ -137,12 +183,17 @@ impl Editor {
         self.buffer.insert_char(index, '\n');
 
         self.cursor_y += 1;
+
         self.cursor_x = 0;
+
         self.modified = true;
+
+        self.update_highlights();
     }
 
     pub fn backspace(&mut self) {
         let old_len = self.buffer.len_chars();
+
         if self.cursor_x > 0 {
             let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 1;
 
@@ -158,8 +209,11 @@ impl Editor {
 
             self.cursor_x = self.buffer.line(self.cursor_y).len_chars();
         }
+
         if self.buffer.len_chars() != old_len {
             self.modified = true;
+
+            self.update_highlights();
         }
     }
 
@@ -218,7 +272,12 @@ impl Editor {
     pub fn open(path: &Path) -> std::io::Result<Self> {
         let content = fs::read_to_string(path)?;
 
-        Ok(Self {
+        let syntax = path
+            .extension()
+            .and_then(|_| Language::from_path(path))
+            .map(SyntaxEngine::new);
+
+        let mut editor = Self {
             buffer: Rope::from_str(&content),
 
             cursor_x: 0,
@@ -231,7 +290,15 @@ impl Editor {
             redo_stack: Vec::new(),
 
             modified: false,
-        })
+
+            syntax,
+
+            highlights: Vec::new(),
+        };
+
+        editor.update_highlights();
+
+        Ok(editor)
     }
 
     pub fn save(&mut self, path: &Path) -> std::io::Result<()> {

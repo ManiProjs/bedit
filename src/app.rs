@@ -12,7 +12,6 @@ use crate::{
     ui,
 };
 
-#[derive(Debug)]
 pub struct App {
     running: bool,
 
@@ -31,20 +30,24 @@ pub struct App {
     pub viewport_width: usize,
 
     pub search: String,
+
     pub search_matches: Vec<(usize, usize)>,
+
     pub current_match: usize,
 }
 
 impl App {
     pub fn new(file_path: Option<PathBuf>) -> Self {
+        let mut editor = match &file_path {
+            Some(path) => Editor::open(path).unwrap_or_else(|_| Editor::new()),
+
+            None => Editor::new(),
+        };
+
         Self {
             running: false,
 
-            editor: match &file_path {
-                Some(path) => Editor::open(path).unwrap_or_else(|_| Editor::new()),
-
-                None => Editor::new(),
-            },
+            editor,
 
             mode: Mode::Normal,
 
@@ -59,7 +62,9 @@ impl App {
             viewport_width: 0,
 
             search: String::new(),
+
             search_matches: Vec::new(),
+
             current_match: 0,
         }
     }
@@ -94,6 +99,31 @@ impl App {
         }
 
         Ok(())
+    }
+
+    fn on_key(&mut self, key: KeyEvent) {
+        match self.mode {
+            Mode::Normal => {
+                self.normal_mode(key);
+            }
+
+            Mode::Insert => {
+                self.insert_mode(key);
+            }
+
+            Mode::Command => {
+                self.command_mode(key);
+            }
+
+            Mode::Search => {
+                self.search_mode(key);
+            }
+        }
+    }
+
+    fn update_scroll(&mut self) {
+        self.editor
+            .ensure_cursor_visible(self.viewport_height, self.viewport_width);
     }
 
     fn search_mode(&mut self, key: KeyEvent) {
@@ -147,25 +177,7 @@ impl App {
             self.editor.cursor_y = *line;
             self.editor.cursor_x = *column;
 
-            self.editor
-                .ensure_cursor_visible(self.viewport_height, self.viewport_width);
-        }
-    }
-
-    fn on_key(&mut self, key: KeyEvent) {
-        match self.mode {
-            Mode::Normal => {
-                self.normal_mode(key);
-            }
-
-            Mode::Insert => {
-                self.insert_mode(key);
-            }
-
-            Mode::Command => {
-                self.command_mode(key);
-            }
-            Mode::Search => self.search_mode(key),
+            self.update_scroll();
         }
     }
 
@@ -175,45 +187,44 @@ impl App {
                 self.mode = Mode::Insert;
             }
 
+            KeyCode::Char(':') => {
+                self.mode = Mode::Command;
+                self.command.clear();
+            }
+
+            KeyCode::Char('/') => {
+                self.mode = Mode::Search;
+                self.search.clear();
+            }
+
             KeyCode::Char('h') | KeyCode::Left => {
                 self.editor.move_left();
-
                 self.update_scroll();
             }
 
             KeyCode::Char('j') | KeyCode::Down => {
                 self.editor.move_down();
-
                 self.update_scroll();
             }
 
             KeyCode::Char('k') | KeyCode::Up => {
                 self.editor.move_up();
-
                 self.update_scroll();
             }
 
             KeyCode::Char('l') | KeyCode::Right => {
                 self.editor.move_right();
-
                 self.update_scroll();
             }
 
-            KeyCode::Char(':') => {
-                self.mode = Mode::Command;
-
-                self.command.clear();
-            }
             KeyCode::Char('u') => {
                 self.editor.undo();
             }
+
             KeyCode::Char('y') => {
                 self.editor.redo();
             }
-            KeyCode::Char('/') => {
-                self.mode = Mode::Search;
-                self.search.clear();
-            }
+
             KeyCode::Char('n') => {
                 if !self.search_matches.is_empty() {
                     self.current_match = (self.current_match + 1) % self.search_matches.len();
@@ -221,6 +232,7 @@ impl App {
                     self.goto_match();
                 }
             }
+
             _ => {}
         }
     }
@@ -233,43 +245,36 @@ impl App {
 
             KeyCode::Char(c) => {
                 self.editor.insert_char(c);
-
                 self.update_scroll();
             }
 
             KeyCode::Enter => {
                 self.editor.insert_newline();
-
                 self.update_scroll();
             }
 
             KeyCode::Backspace => {
                 self.editor.backspace();
-
                 self.update_scroll();
             }
 
             KeyCode::Left => {
                 self.editor.move_left();
-
                 self.update_scroll();
             }
 
             KeyCode::Right => {
                 self.editor.move_right();
-
                 self.update_scroll();
             }
 
             KeyCode::Up => {
                 self.editor.move_up();
-
                 self.update_scroll();
             }
 
             KeyCode::Down => {
                 self.editor.move_down();
-
                 self.update_scroll();
             }
 
@@ -281,7 +286,6 @@ impl App {
         match key.code {
             KeyCode::Esc => {
                 self.mode = Mode::Normal;
-
                 self.command.clear();
             }
 
@@ -343,13 +347,7 @@ impl App {
         }
 
         self.command.clear();
-
         self.mode = Mode::Normal;
-    }
-
-    fn update_scroll(&mut self) {
-        self.editor
-            .ensure_cursor_visible(self.viewport_height, self.viewport_width);
     }
 
     pub fn notify(&mut self, message: impl Into<String>, level: Level) {

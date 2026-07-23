@@ -44,46 +44,74 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     let end = (start + editor_height).min(app.editor.buffer.len_lines());
 
-    let lines = (start..end)
-        .map(|i| {
-            let text = app.editor.buffer.line(i).to_string();
+    let mut lines = Vec::new();
 
-            let mut spans = Vec::new();
+    for i in start..end {
+        let text = app.editor.buffer.line(i).to_string();
 
-            let matches: Vec<_> = app
-                .search_matches
-                .iter()
-                .filter(|(line, _)| *line == i)
-                .collect();
+        let mut spans = Vec::new();
 
-            if matches.is_empty() || app.search.is_empty() {
-                spans.push(Span::raw(text));
-            } else {
-                let mut last = 0;
+        let mut cursor = 0;
 
-                for (_, col) in matches {
-                    let col = *col;
-
-                    if col > last {
-                        spans.push(Span::raw(text[last..col].to_string()));
-                    }
-
-                    spans.push(Span::styled(
-                        text[col..col + app.search.len()].to_string(),
-                        Style::default().fg(Color::Black).bg(Color::Yellow),
-                    ));
-
-                    last = col + app.search.len();
-                }
-
-                if last < text.len() {
-                    spans.push(Span::raw(text[last..].to_string()));
-                }
+        for (line, column, length, highlight) in &app.editor.highlights {
+            if *line != i {
+                continue;
             }
 
-            Line::from(spans)
-        })
-        .collect::<Vec<_>>();
+            if *column > cursor {
+                spans.push(Span::raw(text[cursor..*column].to_string()));
+            }
+
+            let end = column + length;
+
+            spans.push(Span::styled(
+                text[*column..end].to_string(),
+                Style::default().fg(highlight.color()),
+            ));
+
+            cursor = end;
+        }
+
+        if cursor < text.len() {
+            spans.push(Span::raw(text[cursor..].to_string()));
+        }
+
+        // Search highlighting
+        let matches: Vec<_> = app
+            .search_matches
+            .iter()
+            .filter(|(line, _)| *line == i)
+            .collect();
+
+        if !matches.is_empty() && !app.search.is_empty() {
+            let mut search_spans = Vec::new();
+
+            let mut pos = 0;
+
+            for (_, col) in matches {
+                let col = *col;
+
+                if col > pos {
+                    search_spans.push(Span::raw(text[pos..col].to_string()));
+                }
+
+                search_spans.push(Span::styled(
+                    text[col..col + app.search.len()].to_string(),
+                    Style::default().fg(Color::Black).bg(Color::Yellow),
+                ));
+
+                pos = col + app.search.len();
+            }
+
+            if pos < text.len() {
+                search_spans.push(Span::raw(text[pos..].to_string()));
+            }
+
+            lines.push(Line::from(search_spans));
+        } else {
+            lines.push(Line::from(spans));
+        }
+    }
 
     let line_numbers = (start..end)
         .map(|i| {
@@ -99,14 +127,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         })
         .collect::<Vec<_>>();
 
-    frame.render_widget(
-        Paragraph::new(line_numbers).style(Style::default().fg(Color::Gray)),
-        editor_chunks[0],
-    );
+    frame.render_widget(Paragraph::new(line_numbers), editor_chunks[0]);
 
     frame.render_widget(Paragraph::new(lines), editor_chunks[1]);
-
-    // Cursor style
 
     match app.mode {
         Mode::Insert => {
@@ -118,9 +141,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         }
     }
 
-    // Cursor position
-
-    if app.mode != Mode::Command {
+    if app.mode != Mode::Command && app.mode != Mode::Search {
         let cursor_x =
             editor_chunks[1].x + app.editor.cursor_x.saturating_sub(app.editor.scroll_x) as u16;
 
@@ -130,12 +151,13 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         frame.set_cursor_position((cursor_x, cursor_y));
     }
 
-    // Status bar
-
     let (mode, color) = match app.mode {
         Mode::Normal => ("NORMAL", Color::Blue),
+
         Mode::Insert => ("INSERT", Color::Green),
+
         Mode::Command => ("COMMAND", Color::Yellow),
+
         Mode::Search => ("SEARCH", Color::Cyan),
     };
 
@@ -160,13 +182,14 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     frame.render_widget(Paragraph::new(status), chunks[1]);
 
-    // Command palette
+    // Command popup
 
     if app.mode == Mode::Command {
         let width = area.width * 40 / 100;
+
         let height = 3;
 
-        let palette = Rect {
+        let popup = Rect {
             x: area.x + (area.width - width) / 2,
 
             y: area.y + (area.height - height) / 2,
@@ -175,39 +198,34 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             height,
         };
 
-        let command = Paragraph::new(format!(":{}", app.command)).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("Command")
-                .border_style(Style::default().fg(Color::Yellow)),
+        frame.render_widget(
+            Paragraph::new(format!(":{}", app.command))
+                .block(Block::default().borders(Borders::ALL).title("Command")),
+            popup,
         );
-
-        frame.render_widget(command, palette);
-
-        frame.set_cursor_position((palette.x + app.command.len() as u16 + 1, palette.y + 1));
     }
+
+    // Search popup
 
     if app.mode == Mode::Search {
         let width = area.width * 40 / 100;
+
         let height = 3;
 
-        let search_box = Rect {
+        let popup = Rect {
             x: area.x + (area.width - width) / 2,
+
             y: area.y + (area.height - height) / 2,
+
             width,
             height,
         };
 
-        let search = Paragraph::new(format!("/{}", app.search)).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("Search")
-                .border_style(Style::default().fg(Color::Magenta)),
+        frame.render_widget(
+            Paragraph::new(format!("/{}", app.search))
+                .block(Block::default().borders(Borders::ALL).title("Search")),
+            popup,
         );
-
-        frame.render_widget(search, search_box);
-
-        frame.set_cursor_position((search_box.x + app.search.len() as u16 + 1, search_box.y + 1));
     }
 
     // Notifications
@@ -215,30 +233,32 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     if let Some(notification) = &app.notification {
         let width = notification.message.len() as u16 + 4;
 
-        let height = 3;
-
-        let notification_area = Rect {
+        let popup = Rect {
             x: area.x + (area.width - width) / 2,
 
             y: area.y + 2,
 
             width,
-            height,
+
+            height: 3,
         };
 
         let color = match notification.level {
             Level::Info => Color::Green,
+
             Level::Warning => Color::Yellow,
+
             Level::Error => Color::Red,
         };
 
-        let popup = Paragraph::new(notification.message.clone()).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("BEdit")
-                .border_style(Style::default().fg(color)),
+        frame.render_widget(
+            Paragraph::new(notification.message.clone()).block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .title("BEdit")
+                    .border_style(Style::default().fg(color)),
+            ),
+            popup,
         );
-
-        frame.render_widget(popup, notification_area);
     }
 }

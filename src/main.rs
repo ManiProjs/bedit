@@ -3,6 +3,7 @@ mod editor;
 mod history;
 mod mode;
 mod notification;
+mod syntax;
 mod ui;
 
 use std::path::PathBuf;
