@@ -277,7 +277,11 @@ impl App {
                 self.editor.move_down();
                 self.update_scroll();
             }
+            KeyCode::Tab => {
+                self.editor.insert_tab();
 
+                self.update_scroll();
+            }
             _ => {}
         }
     }

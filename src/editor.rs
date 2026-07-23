@@ -77,6 +77,12 @@ impl Editor {
         }
     }
 
+    pub fn insert_tab(&mut self) {
+        for _ in 0..4 {
+            self.insert_char(' ');
+        }
+    }
+
     pub fn insert_char(&mut self, c: char) {
         self.buffer.insert_char(self.cursor_position(), c);
 
@@ -198,9 +204,10 @@ impl Editor {
 
         let mut new_indent = indent;
 
-        // Auto add indentation after {
-        if previous_line.trim_end().ends_with('{') {
-            new_indent.push_str("    ");
+        let current_line = self.buffer.line(self.cursor_y).to_string();
+
+        if current_line.trim_start().starts_with('}') && new_indent.ends_with("    ") {
+            new_indent.truncate(new_indent.len() - 4);
         }
 
         // Insert indentation
@@ -221,6 +228,24 @@ impl Editor {
         let old_len = self.buffer.len_chars();
 
         if self.cursor_x > 0 {
+            let line = self.buffer.line(self.cursor_y).to_string();
+
+            let before_cursor = &line[..self.cursor_x];
+
+            if before_cursor.ends_with("    ") {
+                let start = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 4;
+
+                self.buffer.remove(start..start + 4);
+
+                self.cursor_x -= 4;
+
+                self.modified = true;
+
+                self.update_highlights();
+
+                return;
+            }
+
             let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 1;
 
             self.buffer.remove(index..index + 1);
@@ -318,7 +343,6 @@ impl Editor {
             modified: false,
 
             syntax,
-
             highlights: Vec::new(),
         };
 
