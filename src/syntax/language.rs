@@ -31,4 +31,16 @@ impl Language {
             _ => None,
         }
     }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Rust => "Rust",
+            Self::Python => "Python",
+            Self::JavaScript => "JavaScript",
+            Self::TypeScript => "TypeScript",
+            Self::C => "C",
+            Self::Cpp => "C++",
+            Self::Go => "Go",
+        }
+    }
 }

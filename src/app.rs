@@ -244,7 +244,43 @@ impl App {
             }
 
             KeyCode::Char(c) => {
-                self.editor.insert_char(c);
+                if matches!(c, ')' | ']' | '}' | '"' | '\'') {
+                    let line = self.editor.buffer.line(self.editor.cursor_y);
+
+                    if self.editor.cursor_x < line.len_chars()
+                        && line.chars().nth(self.editor.cursor_x) == Some(c)
+                    {
+                        self.editor.move_right();
+                        return;
+                    }
+                }
+
+                match c {
+                    '(' => {
+                        self.editor.insert_pair('(', ')');
+                    }
+
+                    '[' => {
+                        self.editor.insert_pair('[', ']');
+                    }
+
+                    '{' => {
+                        self.editor.insert_pair('{', '}');
+                    }
+
+                    '"' => {
+                        self.editor.insert_pair('"', '"');
+                    }
+
+                    '\'' => {
+                        self.editor.insert_pair('\'', '\'');
+                    }
+
+                    _ => {
+                        self.editor.insert_char(c);
+                    }
+                }
+
                 self.update_scroll();
             }
 

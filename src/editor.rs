@@ -22,6 +22,8 @@ pub struct Editor {
 
     pub syntax: Option<SyntaxEngine>,
 
+    pub language_name: String,
+
     pub highlights: Vec<(usize, usize, usize, Highlight)>,
 }
 
@@ -43,41 +45,82 @@ impl Editor {
 
             syntax: None,
 
+            language_name: "Plain Text".into(),
+
             highlights: Vec::new(),
         }
     }
 
+    pub fn with_path(path: Option<&Path>) -> Self {
+        let mut editor = Self::new();
+
+        if let Some(path) = path {
+            if let Some(language) = Language::from_path(path) {
+                editor.language_name = language.name().into();
+                editor.syntax = Some(SyntaxEngine::new(language));
+            }
+        }
+
+        editor
+    }
+
     pub fn set_language(&mut self, language: &str) {
         self.syntax = match language {
-            "rust" => Some(SyntaxEngine::new(Language::Rust)),
+            "rust" => {
+                self.language_name = "Rust".into();
+                Some(SyntaxEngine::new(Language::Rust))
+            }
 
-            "python" => Some(SyntaxEngine::new(Language::Python)),
+            "python" => {
+                self.language_name = "Python".into();
+                Some(SyntaxEngine::new(Language::Python))
+            }
 
-            "javascript" | "js" => Some(SyntaxEngine::new(Language::JavaScript)),
+            "javascript" | "js" => {
+                self.language_name = "JavaScript".into();
+                Some(SyntaxEngine::new(Language::JavaScript))
+            }
 
-            "typescript" | "ts" => Some(SyntaxEngine::new(Language::TypeScript)),
+            "typescript" | "ts" => {
+                self.language_name = "TypeScript".into();
+                Some(SyntaxEngine::new(Language::TypeScript))
+            }
 
-            "c" => Some(SyntaxEngine::new(Language::C)),
+            "c" => {
+                self.language_name = "C".into();
+                Some(SyntaxEngine::new(Language::C))
+            }
 
-            "cpp" | "c++" => Some(SyntaxEngine::new(Language::Cpp)),
+            "cpp" | "c++" => {
+                self.language_name = "C++".into();
+                Some(SyntaxEngine::new(Language::Cpp))
+            }
 
-            "go" => Some(SyntaxEngine::new(Language::Go)),
+            "go" => {
+                self.language_name = "Go".into();
+                Some(SyntaxEngine::new(Language::Go))
+            }
 
-            _ => None,
+            _ => {
+                self.language_name = "Plain Text".into();
+                None
+            }
         };
 
         self.update_highlights();
     }
 
-    pub fn with_path(path: Option<&Path>) -> Self {
-        Self {
-            syntax: Self::syntax_from_path(path),
-            ..Self::new()
-        }
-    }
+    pub fn insert_pair(&mut self, open: char, close: char) {
+        let index = self.cursor_position();
 
-    fn syntax_from_path(path: Option<&Path>) -> Option<SyntaxEngine> {
-        path.and_then(Language::from_path).map(SyntaxEngine::new)
+        self.buffer.insert_char(index, open);
+        self.buffer.insert_char(index + 1, close);
+
+        self.cursor_x += 1;
+
+        self.modified = true;
+
+        self.update_highlights();
     }
 
     pub fn update_highlights(&mut self) {
@@ -144,6 +187,137 @@ impl Editor {
         index + self.cursor_x
     }
 
+    pub fn insert_newline(&mut self) {
+        let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x;
+
+        self.buffer.insert_char(index, '\n');
+
+        self.cursor_y += 1;
+
+        let previous_line = self.buffer.line(self.cursor_y - 1).to_string();
+
+        let mut indent: String = previous_line
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+
+        if previous_line.trim_end().ends_with('{') {
+            indent.push_str("    ");
+        }
+
+        let current_line = self.buffer.line(self.cursor_y).to_string();
+
+        if current_line.trim_start().starts_with('}') && indent.ends_with("    ") {
+            indent.truncate(indent.len() - 4);
+        }
+
+        if !indent.is_empty() {
+            let pos = self.buffer.line_to_char(self.cursor_y);
+
+            self.buffer.insert(pos, &indent);
+        }
+
+        self.cursor_x = indent.chars().count();
+
+        self.modified = true;
+
+        self.update_highlights();
+    }
+
+    pub fn backspace(&mut self) {
+        let old_len = self.buffer.len_chars();
+
+        if self.cursor_x > 0 {
+            let line = self.buffer.line(self.cursor_y).to_string();
+
+            let before_cursor: String = line.chars().take(self.cursor_x).collect();
+
+            if before_cursor.ends_with("    ") {
+                let start = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 4;
+
+                self.buffer.remove(start..start + 4);
+
+                self.cursor_x -= 4;
+
+                self.modified = true;
+
+                self.update_highlights();
+
+                return;
+            }
+
+            let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 1;
+
+            self.buffer.remove(index..index + 1);
+
+            self.cursor_x -= 1;
+        } else if self.cursor_y > 0 {
+            let line_start = self.buffer.line_to_char(self.cursor_y);
+
+            self.buffer.remove(line_start - 1..line_start);
+
+            self.cursor_y -= 1;
+
+            self.cursor_x = self.buffer.line(self.cursor_y).len_chars();
+        }
+
+        if self.buffer.len_chars() != old_len {
+            self.modified = true;
+            self.update_highlights();
+        }
+    }
+
+    pub fn move_left(&mut self) {
+        self.cursor_x = self.cursor_x.saturating_sub(1);
+    }
+
+    pub fn move_right(&mut self) {
+        let len = self.buffer.line(self.cursor_y).len_chars();
+
+        if self.cursor_x < len {
+            self.cursor_x += 1;
+        }
+    }
+
+    pub fn move_up(&mut self) {
+        self.cursor_y = self.cursor_y.saturating_sub(1);
+        self.fix_cursor_x();
+    }
+
+    pub fn move_down(&mut self) {
+        if self.cursor_y + 1 < self.buffer.len_lines() {
+            self.cursor_y += 1;
+        }
+
+        self.fix_cursor_x();
+    }
+
+    fn fix_cursor_x(&mut self) {
+        let len = self.buffer.line(self.cursor_y).len_chars();
+
+        if self.cursor_x > len {
+            self.cursor_x = len;
+        }
+    }
+
+    pub fn ensure_cursor_visible(&mut self, height: usize, width: usize) {
+        if self.cursor_y < self.scroll_y {
+            self.scroll_y = self.cursor_y;
+        }
+
+        if self.cursor_y >= self.scroll_y + height {
+            self.scroll_y = self.cursor_y - height + 1;
+        }
+
+        if self.cursor_x < self.scroll_x {
+            self.scroll_x = self.cursor_x;
+        }
+
+        if self.cursor_x >= self.scroll_x + width {
+            self.scroll_x = self.cursor_x - width + 1;
+        }
+    }
+
     pub fn undo(&mut self) {
         let Some(edit) = self.undo_stack.pop() else {
             return;
@@ -188,7 +362,6 @@ impl Editor {
                 self.buffer.insert(index, text);
 
                 self.cursor_x = *x + text.chars().count();
-
                 self.cursor_y = *y;
             }
 
@@ -219,147 +392,10 @@ impl Editor {
         index + x
     }
 
-    pub fn insert_newline(&mut self) {
-        let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x;
-
-        // Insert newline
-        self.buffer.insert_char(index, '\n');
-
-        self.cursor_y += 1;
-
-        // Get previous line indentation
-        let previous_line = self.buffer.line(self.cursor_y - 1).to_string();
-
-        let indent: String = previous_line
-            .chars()
-            .take_while(|c| *c == ' ' || *c == '\t')
-            .collect();
-
-        let mut new_indent = indent;
-
-        let current_line = self.buffer.line(self.cursor_y).to_string();
-
-        if current_line.trim_start().starts_with('}') && new_indent.ends_with("    ") {
-            new_indent.truncate(new_indent.len() - 4);
-        }
-
-        // Insert indentation
-        if !new_indent.is_empty() {
-            let pos = self.buffer.line_to_char(self.cursor_y);
-
-            self.buffer.insert(pos, &new_indent);
-        }
-
-        self.cursor_x = new_indent.chars().count();
-
-        self.modified = true;
-
-        self.update_highlights();
-    }
-
-    pub fn backspace(&mut self) {
-        let old_len = self.buffer.len_chars();
-
-        if self.cursor_x > 0 {
-            let line = self.buffer.line(self.cursor_y).to_string();
-
-            let before_cursor = &line[..self.cursor_x];
-
-            if before_cursor.ends_with("    ") {
-                let start = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 4;
-
-                self.buffer.remove(start..start + 4);
-
-                self.cursor_x -= 4;
-
-                self.modified = true;
-
-                self.update_highlights();
-
-                return;
-            }
-
-            let index = self.buffer.line_to_char(self.cursor_y) + self.cursor_x - 1;
-
-            self.buffer.remove(index..index + 1);
-
-            self.cursor_x -= 1;
-        } else if self.cursor_y > 0 {
-            let line_start = self.buffer.line_to_char(self.cursor_y);
-
-            self.buffer.remove(line_start - 1..line_start);
-
-            self.cursor_y -= 1;
-
-            self.cursor_x = self.buffer.line(self.cursor_y).len_chars();
-        }
-
-        if self.buffer.len_chars() != old_len {
-            self.modified = true;
-
-            self.update_highlights();
-        }
-    }
-
-    pub fn move_left(&mut self) {
-        self.cursor_x = self.cursor_x.saturating_sub(1);
-    }
-
-    pub fn move_right(&mut self) {
-        let line_len = self.buffer.line(self.cursor_y).len_chars();
-
-        if self.cursor_x < line_len {
-            self.cursor_x += 1;
-        }
-    }
-
-    pub fn move_up(&mut self) {
-        self.cursor_y = self.cursor_y.saturating_sub(1);
-
-        self.fix_cursor_x();
-    }
-
-    pub fn move_down(&mut self) {
-        if self.cursor_y + 1 < self.buffer.len_lines() {
-            self.cursor_y += 1;
-        }
-
-        self.fix_cursor_x();
-    }
-
-    fn fix_cursor_x(&mut self) {
-        let line_len = self.buffer.line(self.cursor_y).len_chars();
-
-        if self.cursor_x > line_len {
-            self.cursor_x = line_len;
-        }
-    }
-
-    pub fn ensure_cursor_visible(&mut self, height: usize, width: usize) {
-        if self.cursor_y < self.scroll_y {
-            self.scroll_y = self.cursor_y;
-        }
-
-        if self.cursor_y >= self.scroll_y + height {
-            self.scroll_y = self.cursor_y - height + 1;
-        }
-
-        if self.cursor_x < self.scroll_x {
-            self.scroll_x = self.cursor_x;
-        }
-
-        if self.cursor_x >= self.scroll_x + width {
-            self.scroll_x = self.cursor_x - width + 1;
-        }
-    }
-
     pub fn open(path: &Path) -> std::io::Result<Self> {
         let content = fs::read_to_string(path)?;
 
-        let syntax = path
-            .extension()
-            .and_then(|_| Language::from_path(path))
-            .map(SyntaxEngine::new);
+        let language = Language::from_path(path);
 
         let mut editor = Self {
             buffer: Rope::from_str(&content),
@@ -375,7 +411,12 @@ impl Editor {
 
             modified: false,
 
-            syntax,
+            syntax: language.clone().map(SyntaxEngine::new),
+
+            language_name: language
+                .map(|l| l.name().into())
+                .unwrap_or("Plain Text".into()),
+
             highlights: Vec::new(),
         };
 
