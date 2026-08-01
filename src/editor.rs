@@ -123,6 +123,18 @@ impl Editor {
         self.update_highlights();
     }
 
+    fn highlight_priority(highlight: &Highlight) -> u8 {
+        match highlight {
+            Highlight::Keyword => 5,
+            Highlight::Function => 5,
+            Highlight::Type => 4,
+            Highlight::String => 4,
+            Highlight::Number => 3,
+            Highlight::Variable => 2,
+            Highlight::Comment => 1,
+        }
+    }
+
     pub fn update_highlights(&mut self) {
         let Some(engine) = &mut self.syntax else {
             self.highlights.clear();
@@ -147,6 +159,28 @@ impl Editor {
                 self.buffer.byte_to_char(end_byte) - self.buffer.byte_to_char(start_byte);
 
             let highlight = Highlight::from_capture(&capture);
+
+            // Skip duplicate highlights
+            if self.highlights.iter().any(|(line, col, len, _)| {
+                *line == start_line && *col == char_column && *len == char_length
+            }) {
+                continue;
+            }
+
+            // Remove lower priority overlapping highlights
+            self.highlights.retain(|(line, col, len, old)| {
+                if *line != start_line {
+                    return true;
+                }
+
+                let overlap = char_column < *col + *len && *col < char_column + char_length;
+
+                if !overlap {
+                    return true;
+                }
+
+                Self::highlight_priority(&highlight) >= Self::highlight_priority(old)
+            });
 
             self.highlights
                 .push((start_line, char_column, char_length, highlight));
@@ -201,8 +235,18 @@ impl Editor {
             .take_while(|c| *c == ' ' || *c == '\t')
             .collect();
 
-        if previous_line.trim_end().ends_with('{') {
-            indent.push_str("    ");
+        match self.language_name.as_str() {
+            "Python" => {
+                if previous_line.trim_end().ends_with(':') {
+                    indent.push_str("    ");
+                }
+            }
+
+            _ => {
+                if previous_line.trim_end().ends_with('{') {
+                    indent.push_str("    ");
+                }
+            }
         }
 
         let current_line = self.buffer.line(self.cursor_y).to_string();
