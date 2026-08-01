@@ -6,7 +6,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind};
 use ratatui::DefaultTerminal;
 
 use crate::{
-    editor::Editor,
+    buffer::Buffer,
     mode::Mode,
     notification::{Level, Notification},
     ui,
@@ -15,13 +15,13 @@ use crate::{
 pub struct App {
     running: bool,
 
-    pub editor: Editor,
+    pub buffers: Vec<Buffer>,
+
+    pub current_buffer: usize,
 
     pub mode: Mode,
 
     pub command: String,
-
-    pub file_path: Option<PathBuf>,
 
     pub notification: Option<Notification>,
 
@@ -38,22 +38,16 @@ pub struct App {
 
 impl App {
     pub fn new(file_path: Option<PathBuf>) -> Self {
-        let editor = match &file_path {
-            Some(path) => Editor::open(path).unwrap_or_else(|_| Editor::with_path(Some(path))),
-
-            None => Editor::new(),
-        };
-
         Self {
             running: false,
 
-            editor,
+            buffers: vec![Buffer::new(file_path)],
+
+            current_buffer: 0,
 
             mode: Mode::Normal,
 
             command: String::new(),
-
-            file_path,
 
             notification: None,
 
@@ -67,6 +61,14 @@ impl App {
 
             current_match: 0,
         }
+    }
+
+    pub fn editor(&self) -> &crate::editor::Editor {
+        &self.buffers[self.current_buffer].editor
+    }
+
+    pub fn editor_mut(&mut self) -> &mut crate::editor::Editor {
+        &mut self.buffers[self.current_buffer].editor
     }
 
     pub fn run(mut self, mut terminal: DefaultTerminal) -> color_eyre::Result<()> {
@@ -103,27 +105,21 @@ impl App {
 
     fn on_key(&mut self, key: KeyEvent) {
         match self.mode {
-            Mode::Normal => {
-                self.normal_mode(key);
-            }
+            Mode::Normal => self.normal_mode(key),
 
-            Mode::Insert => {
-                self.insert_mode(key);
-            }
+            Mode::Insert => self.insert_mode(key),
 
-            Mode::Command => {
-                self.command_mode(key);
-            }
+            Mode::Command => self.command_mode(key),
 
-            Mode::Search => {
-                self.search_mode(key);
-            }
+            Mode::Search => self.search_mode(key),
         }
     }
 
     fn update_scroll(&mut self) {
-        self.editor
-            .ensure_cursor_visible(self.viewport_height, self.viewport_width);
+        let height = self.viewport_height;
+        let width = self.viewport_width;
+
+        self.editor_mut().ensure_cursor_visible(height, width);
     }
 
     fn search_mode(&mut self, key: KeyEvent) {
@@ -159,12 +155,12 @@ impl App {
     fn find_matches(&mut self) {
         self.search_matches.clear();
 
-        for (line_number, line) in self.editor.buffer.lines().enumerate() {
-            let text = line.to_string();
+        let content = self.editor().buffer.to_string();
 
+        for (line_number, line) in content.lines().enumerate() {
             let mut start = 0;
 
-            while let Some(pos) = text[start..].find(&self.search) {
+            while let Some(pos) = line[start..].find(&self.search) {
                 self.search_matches.push((line_number, start + pos));
 
                 start += pos + self.search.len();
@@ -173,11 +169,35 @@ impl App {
     }
 
     fn goto_match(&mut self) {
-        if let Some((line, column)) = self.search_matches.get(self.current_match) {
-            self.editor.cursor_y = *line;
-            self.editor.cursor_x = *column;
+        let Some(&(line, column)) = self.search_matches.get(self.current_match) else {
+            return;
+        };
 
-            self.update_scroll();
+        let editor = self.editor_mut();
+
+        editor.cursor_y = line;
+        editor.cursor_x = column;
+
+        self.update_scroll();
+    }
+
+    fn next_buffer(&mut self) {
+        if self.buffers.is_empty() {
+            return;
+        }
+
+        self.current_buffer = (self.current_buffer + 1) % self.buffers.len();
+    }
+
+    fn previous_buffer(&mut self) {
+        if self.buffers.is_empty() {
+            return;
+        }
+
+        if self.current_buffer == 0 {
+            self.current_buffer = self.buffers.len() - 1;
+        } else {
+            self.current_buffer -= 1;
         }
     }
 
@@ -198,39 +218,39 @@ impl App {
             }
 
             KeyCode::Char('h') | KeyCode::Left => {
-                self.editor.move_left();
-                self.update_scroll();
-            }
-
-            KeyCode::Char('j') | KeyCode::Down => {
-                self.editor.move_down();
-                self.update_scroll();
-            }
-
-            KeyCode::Char('k') | KeyCode::Up => {
-                self.editor.move_up();
+                self.editor_mut().move_left();
                 self.update_scroll();
             }
 
             KeyCode::Char('l') | KeyCode::Right => {
-                self.editor.move_right();
+                self.editor_mut().move_right();
+                self.update_scroll();
+            }
+
+            KeyCode::Char('j') | KeyCode::Down => {
+                self.editor_mut().move_down();
+                self.update_scroll();
+            }
+
+            KeyCode::Char('k') | KeyCode::Up => {
+                self.editor_mut().move_up();
                 self.update_scroll();
             }
 
             KeyCode::Char('u') => {
-                self.editor.undo();
+                self.editor_mut().undo();
             }
 
             KeyCode::Char('y') => {
-                self.editor.redo();
+                self.editor_mut().redo();
             }
 
-            KeyCode::Char('n') => {
-                if !self.search_matches.is_empty() {
-                    self.current_match = (self.current_match + 1) % self.search_matches.len();
+            KeyCode::Char(']') => {
+                self.next_buffer();
+            }
 
-                    self.goto_match();
-                }
+            KeyCode::Char('[') => {
+                self.previous_buffer();
             }
 
             _ => {}
@@ -244,82 +264,60 @@ impl App {
             }
 
             KeyCode::Char(c) => {
-                if matches!(c, ')' | ']' | '}' | '"' | '\'') {
-                    let line = self.editor.buffer.line(self.editor.cursor_y);
-
-                    if self.editor.cursor_x < line.len_chars()
-                        && line.chars().nth(self.editor.cursor_x) == Some(c)
-                    {
-                        self.editor.move_right();
-                        return;
-                    }
-                }
-
-                match c {
-                    '(' => {
-                        self.editor.insert_pair('(', ')');
-                    }
-
-                    '[' => {
-                        self.editor.insert_pair('[', ']');
-                    }
-
-                    '{' => {
-                        self.editor.insert_pair('{', '}');
-                    }
-
-                    '"' => {
-                        self.editor.insert_pair('"', '"');
-                    }
-
-                    '\'' => {
-                        self.editor.insert_pair('\'', '\'');
-                    }
-
-                    _ => {
-                        self.editor.insert_char(c);
-                    }
-                }
+                self.editor_mut().insert_char(c);
 
                 self.update_scroll();
             }
 
             KeyCode::Enter => {
-                self.editor.insert_newline();
+                self.editor_mut().insert_newline();
+
                 self.update_scroll();
             }
 
             KeyCode::Backspace => {
-                self.editor.backspace();
+                self.editor_mut().backspace();
+
                 self.update_scroll();
             }
 
+            KeyCode::Tab => {
+                self.editor_mut().insert_tab();
+
+                self.update_scroll();
+            }
             KeyCode::Left => {
-                self.editor.move_left();
+                self.editor_mut().move_left();
+
                 self.update_scroll();
             }
 
             KeyCode::Right => {
-                self.editor.move_right();
+                self.editor_mut().move_right();
+
                 self.update_scroll();
             }
 
             KeyCode::Up => {
-                self.editor.move_up();
+                self.editor_mut().move_up();
+
                 self.update_scroll();
             }
 
             KeyCode::Down => {
-                self.editor.move_down();
-                self.update_scroll();
-            }
-            KeyCode::Tab => {
-                self.editor.insert_tab();
+                self.editor_mut().move_down();
 
                 self.update_scroll();
             }
+
             _ => {}
         }
+    }
+
+    pub fn open_buffer(&mut self, path: PathBuf) {
+        self.buffers.push(Buffer::new(Some(path)));
+
+        self.current_buffer = self.buffers.len() - 1;
     }
 
     fn command_mode(&mut self, key: KeyEvent) {
@@ -348,79 +346,29 @@ impl App {
     fn execute_command(&mut self) {
         match self.command.as_str() {
             "w" => {
-                if let Some(path) = &self.file_path {
-                    match self.editor.save(path) {
-                        Ok(_) => {
-                            self.notify("Written", Level::Info);
-                        }
-
-                        Err(err) => {
-                            self.notify(format!("Save failed: {err}"), Level::Error);
-                        }
-                    }
+                if let Some(path) = self.buffers[self.current_buffer].path.clone() {
+                    let _ = self.editor_mut().save(&path);
                 }
             }
 
             "q" => {
-                if self.editor.modified {
+                if self.editor().modified {
                     self.notify("No write since last change", Level::Warning);
                 } else {
-                    self.quit();
+                    self.running = false;
                 }
             }
 
             "q!" => {
-                self.quit();
+                self.running = false;
             }
 
             "wq" => {
-                if let Some(path) = &self.file_path {
-                    let _ = self.editor.save(path);
+                if let Some(path) = self.buffers[self.current_buffer].path.clone() {
+                    let _ = self.editor_mut().save(&path);
                 }
 
-                self.quit();
-            }
-
-            "set syntax=rust" => {
-                self.editor.set_language("rust");
-
-                self.notify("Syntax: Rust", Level::Info);
-            }
-
-            "set syntax=python" => {
-                self.editor.set_language("python");
-
-                self.notify("Syntax: Python", Level::Info);
-            }
-
-            "set syntax=js" => {
-                self.editor.set_language("js");
-
-                self.notify("Syntax: JavaScript", Level::Info);
-            }
-
-            "set syntax=ts" => {
-                self.editor.set_language("ts");
-
-                self.notify("Syntax: TypeScript", Level::Info);
-            }
-
-            "set syntax=c" => {
-                self.editor.set_language("c");
-
-                self.notify("Syntax: C", Level::Info);
-            }
-
-            "set syntax=cpp" => {
-                self.editor.set_language("cpp");
-
-                self.notify("Syntax: C++", Level::Info);
-            }
-
-            "set syntax=go" => {
-                self.editor.set_language("go");
-
-                self.notify("Syntax: Go", Level::Info);
+                self.running = false;
             }
 
             _ => {
@@ -429,14 +377,11 @@ impl App {
         }
 
         self.command.clear();
+
         self.mode = Mode::Normal;
     }
 
     pub fn notify(&mut self, message: impl Into<String>, level: Level) {
         self.notification = Some(Notification::new(message, level));
-    }
-
-    fn quit(&mut self) {
-        self.running = false;
     }
 }

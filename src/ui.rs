@@ -16,7 +16,7 @@ fn highlight_line(app: &App, line_index: usize, text: &str) -> Vec<Span<'static>
     let mut spans = Vec::new();
 
     let mut highlights: Vec<(usize, usize, Highlight)> = app
-        .editor
+        .editor()
         .highlights
         .iter()
         .filter(|(line, _, _, _)| *line == line_index)
@@ -83,13 +83,13 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     app.viewport_height = height;
     app.viewport_width = width;
 
-    let start = app.editor.scroll_y;
+    let start = app.editor().scroll_y;
 
-    let end = (start + height).min(app.editor.buffer.len_lines());
+    let end = (start + height).min(app.editor().buffer.len_lines());
 
     let lines = (start..end)
         .map(|i| {
-            let text = app.editor.buffer.line(i).to_string();
+            let text = app.editor().buffer.line(i).to_string();
 
             Line::from(highlight_line(app, i, &text))
         })
@@ -97,7 +97,7 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 
     let numbers = (start..end)
         .map(|i| {
-            let style = if i == app.editor.cursor_y {
+            let style = if i == app.editor().cursor_y {
                 Style::default()
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD)
@@ -124,9 +124,11 @@ pub fn render(frame: &mut Frame, app: &mut App) {
     }
 
     if app.mode != Mode::Command && app.mode != Mode::Search {
-        let x = editor_chunks[1].x + app.editor.cursor_x.saturating_sub(app.editor.scroll_x) as u16;
+        let x =
+            editor_chunks[1].x + app.editor().cursor_x.saturating_sub(app.editor().scroll_x) as u16;
 
-        let y = editor_chunks[1].y + app.editor.cursor_y.saturating_sub(app.editor.scroll_y) as u16;
+        let y =
+            editor_chunks[1].y + app.editor().cursor_y.saturating_sub(app.editor().scroll_y) as u16;
 
         frame.set_cursor_position((x, y));
     }
@@ -141,10 +143,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
         Mode::Search => ("SEARCH", Color::Cyan),
     };
 
-    let modified = if app.editor.modified { " [+]" } else { "" };
+    let modified = if app.editor().modified { " [+]" } else { "" };
 
-    let file = app
-        .file_path
+    let file = app.buffers[app.current_buffer]
+        .path
         .as_ref()
         .map(|p| p.display().to_string())
         .unwrap_or("[No Name]".into());
@@ -155,9 +157,9 @@ pub fn render(frame: &mut Frame, app: &mut App) {
             " | {}{} | {} | Ln {}, Col {}",
             file,
             modified,
-            app.editor.language_name,
-            app.editor.cursor_y + 1,
-            app.editor.cursor_x + 1
+            app.editor().language_name,
+            app.editor().cursor_y + 1,
+            app.editor().cursor_x + 1
         )),
     ]);
 
